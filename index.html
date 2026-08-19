@@ -167,6 +167,13 @@ h2.sec{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--
 .searchbar input::placeholder{color:var(--tx3)}
 .searchbar input:focus{border-color:var(--acc)}
 .searchbar .icon-btn{width:46px;height:46px;border-radius:14px}
+.fbtn{position:relative;flex:0 0 auto}
+.fbtn.on{background:var(--grad);border-color:transparent}
+.fbtn.on svg{stroke:#fff}
+.fbadge{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--gold);color:#151209;font-size:10.5px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.fsum{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--tx2);background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:0 0 12px}
+.fsum b{color:var(--gold)}
+.fsum button{margin-left:auto;color:var(--acc);font-weight:700;font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:11px}
 .gcell{position:relative;border-radius:12px;overflow:hidden;background:var(--bg2);border:1px solid var(--line);transition:transform .12s;box-shadow:var(--shadow)}
 .gcell:active{transform:scale(.96)}
@@ -317,8 +324,8 @@ main{min-height:calc(100vh - 136px - var(--sat) - var(--sab))}
 "use strict";
 /* ============ Paginia — personal book tracker ============ */
 /* v1.7.1 */
-const APP_VERSION = "1.9.2";
-const WHATS_NEW = "A brand-new app icon \u2728 \u2014 to see it on your iPhone home screen, remove the shortcut and add it again. (Recent updates: covers now show offline, and offline search lists matches from your library.)";
+const APP_VERSION = "1.10.0";
+const WHATS_NEW = "Filters in the Library \u2014 tap \u201cFilters\u201d next to the search box to see what you read in a given year, sort by date/rating/length, or narrow by your rating and book size.";
 const LS_KEY = "paginia.v1";
 const GIST_FILE = "paginia-sync.json";
 const OL = "https://openlibrary.org";
@@ -338,6 +345,7 @@ const I = {
   up:'<svg viewBox="0 0 24 24"><path d="M12 21V9m0 0 5 5m-5-5-5 5M4 3h16"/></svg>',
   trash:'<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>',
   search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  filter:'<svg viewBox="0 0 24 24"><path d="M3 5h18M7 12h10M11 19h2"/></svg>',
   cloud:'<svg viewBox="0 0 24 24"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 7 7 0 0 0-13.36 1.9A4 4 0 0 0 6 19z"/></svg>',
   moon:'<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
   chat:'<svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.9 8.9 0 0 1-3.8-.8L3 20l1.1-5A8 8 0 0 1 3.5 11.5 8.4 8.4 0 0 1 12 3.2a8.4 8.4 0 0 1 9 8.3z"/></svg>',
@@ -832,13 +840,82 @@ function readingCard(b){
 
 /* ---------- Library tab ---------- */
 let libFilter = "all", libTag = null, libQ = "";
+let libYear = null, libSort = "title", libRating = null, libSize = null;   // filter panel (session-only)
+const SORTS = {title:"Title A→Z", author:"Author A→Z", recent:"Recently read", rating:"My rating", pages:"Longest first", short:"Shortest first"};
+const SIZES = {s:["Short · under 200p", b=>b.pages && b.pages < 200],
+               m:["Medium · 200–400p",  b=>b.pages && b.pages >= 200 && b.pages <= 400],
+               l:["Long · over 400p",   b=>b.pages && b.pages > 400]};
+function readYears(){
+  const ys = new Set();
+  for(const b of allBooks()) for(const r of (b.reads||[])) if(r.end) ys.add(r.end.slice(0,4));
+  return [...ys].sort().reverse();
+}
+const readInYear = (b, y) => (b.reads||[]).some(r => r.end && r.end.slice(0,4) === y);
+function lastRead(b){
+  let m = "";
+  for(const r of (b.reads||[])) if(r.end && r.end > m) m = r.end;
+  return m;
+}
+function activeFilterCount(){ return (libYear?1:0) + (libRating?1:0) + (libSize?1:0) + (libSort!=="title"?1:0); }
+function clearFilters(){ libYear = null; libRating = null; libSize = null; libSort = "title"; closeModal(); render(); }
+function setFilter(k, v){
+  if(k==="year") libYear = (libYear===v?null:v);
+  else if(k==="rating") libRating = (libRating===v?null:v);
+  else if(k==="size") libSize = (libSize===v?null:v);
+  else if(k==="sort") libSort = v;
+  openFilters();                                  // keep the panel open so several can be set
+  render();
+}
+function applyFilters(list){
+  if(libYear)   list = list.filter(b=>readInYear(b, libYear));
+  if(libRating) list = libRating==="0" ? list.filter(b=>!b.rating) : list.filter(b=>b.rating >= parseInt(libRating,10));
+  if(libSize && SIZES[libSize]) list = list.filter(SIZES[libSize][1]);
+  const by = {
+    title:  (a,b)=>a.title.localeCompare(b.title),
+    author: (a,b)=>(a.author||"").localeCompare(b.author||"") || a.title.localeCompare(b.title),
+    recent: (a,b)=>lastRead(b).localeCompare(lastRead(a)) || a.title.localeCompare(b.title),
+    rating: (a,b)=>(b.rating||0)-(a.rating||0) || a.title.localeCompare(b.title),
+    pages:  (a,b)=>(b.pages||0)-(a.pages||0) || a.title.localeCompare(b.title),
+    short:  (a,b)=>(a.pages||1e9)-(b.pages||1e9) || a.title.localeCompare(b.title),
+  };
+  return list.slice().sort(by[libSort] || by.title);
+}
+function openFilters(){
+  const years = readYears();
+  const row = (label, on, onclick) => `<button class="chip ${on?"act":""}" onclick="${onclick}">${label}</button>`;
+  $("#modal").innerHTML = `<div class="mbox" onclick="event.stopPropagation()">
+    <h3>Filters</h3>
+    ${years.length?`<div class="mlabel">Read in year</div>
+    <div class="chips" style="padding-bottom:6px">${years.map(y=>{
+      const n = allBooks().filter(b=>readInYear(b,y)).length;
+      return row(`${y} · ${n}`, libYear===y, `setFilter('year','${y}')`);
+    }).join("")}</div>`:""}
+    <div class="mlabel">Sort by</div>
+    <div class="chips" style="padding-bottom:6px">${Object.entries(SORTS).map(([k,l])=>
+      row(l, libSort===k, `setFilter('sort','${k}')`)).join("")}</div>
+    <div class="mlabel">My rating</div>
+    <div class="chips" style="padding-bottom:6px">${[["5","★5"],["4","★4+"],["3","★3+"],["0","Unrated"]].map(([k,l])=>
+      row(l, libRating===k, `setFilter('rating','${k}')`)).join("")}</div>
+    <div class="mlabel">Length</div>
+    <div class="chips" style="padding-bottom:6px">${Object.entries(SIZES).map(([k,[l]])=>
+      row(l, libSize===k, `setFilter('size','${k}')`)).join("")}</div>
+    <div class="actions" style="margin-top:12px">
+      <button class="abtn" onclick="clearFilters()">Clear all</button>
+      <button class="abtn primary" onclick="closeModal()">Done</button>
+    </div>
+  </div>`;
+  $("#modal").classList.remove("hidden");
+  $("#modal").onclick = closeModal;
+}
 function viewLibrary(){
   const q = libQ.trim().toLowerCase();
+  const nf = activeFilterCount();
   let h = `<div class="searchbar">
     <div class="inputwrap">
       <input id="libq" placeholder="Filter your library…" value="${esc(libQ)}" oninput="libQ=this.value;renderKeepFocus('libq')">
       ${libQ?`<button class="clearbtn" onclick="libQ='';render()">✕</button>`:""}
     </div>
+    <button class="icon-btn fbtn ${nf?"on":""}" onclick="openFilters()" aria-label="Filters">${I.filter}${nf?`<span class="fbadge">${nf}</span>`:""}</button>
   </div>`;
   const filters = [["all","All"],["reading","Reading"],["read","Read"],["to_read","To read"],["dnf","Unfinished"]];
   h += `<div class="chips">${filters.map(([k,l])=>
@@ -856,7 +933,14 @@ function viewLibrary(){
   if(libFilter!=="all") list = list.filter(b=>b.status===libFilter);
   if(libTag) list = list.filter(b=>(b.tags||[]).includes(libTag));
   if(q) list = list.filter(b=>(b.title+" "+(b.author||"")).toLowerCase().includes(q));
-  list.sort((a,b)=>a.title.localeCompare(b.title));
+  list = applyFilters(list);
+  if(nf) h += `<div class="fsum">${[
+      libYear?`Read in <b>${libYear}</b>`:"",
+      libRating?(libRating==="0"?"Unrated":`★${libRating}${libRating==="5"?"":"+"}`):"",
+      libSize&&SIZES[libSize]?SIZES[libSize][0]:"",
+      libSort!=="title"?SORTS[libSort]:"",
+    ].filter(Boolean).join(" · ")} · <b>${list.length}</b> book${list.length===1?"":"s"}
+    <button onclick="clearFilters()">clear ✕</button></div>`;
   if(!list.length) return h + `<div class="empty"><div class="big">🔍</div>No books here${q?` for “${esc(libQ)}”`:""}.</div>`;
   h += `<div class="grid">${list.map(gcell).join("")}</div>`;
   return h;
