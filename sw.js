@@ -4,11 +4,15 @@
    Google Books, GitHub) are NOT intercepted — the app handles those failing gracefully.
    Covers: any cross-origin image is cached the first time it loads (cache-first from
    then on — snappier online, visible offline), capped at 800 with oldest-out eviction.
-   Mirrors Episotia's sw.js. */
-const CACHE = "paginia-shell-v1";
+   Mirrors Episotia's sw.js.
+   v1.11.0: the app is now four files (index.html + paginia.css + paginia-model.js +
+   paginia-app.js). All four must be in SHELL, or the app opens offline as a blank page.
+   The cache name moved to v2 so phones drop the old one-file shell. */
+const CACHE = "paginia-shell-v2";
 const IMG = "paginia-img-v1";
 const IMG_MAX = 800;
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192-v5.png", "./icon-512-v5.png", "./apple-touch-icon-v5.png"];
+const SHELL = ["./", "./index.html", "./paginia.css", "./paginia-model.js", "./paginia-app.js",
+               "./manifest.webmanifest", "./icon-192-v5.png", "./icon-512-v5.png", "./apple-touch-icon-v5.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
