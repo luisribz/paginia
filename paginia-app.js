@@ -991,7 +991,13 @@ function photoToCover(file){
     img.src = url;
   });
 }
-const photoBtn = (id, onchange) => `<button type="button" class="abtn block" onclick="document.getElementById('${id}').click()">${I.image}Take or choose a photo</button>
+/* Two buttons, one tap less (v1.13.2): capture="environment" opens the back camera straight
+   away on a phone; the other input has no capture, so it opens the photo library. */
+const photoBtn = (id, onchange) => `<div class="photobtns">
+      <button type="button" class="abtn" onclick="document.getElementById('${id}cam').click()">${I.image}Take photo</button>
+      <button type="button" class="abtn" onclick="document.getElementById('${id}').click()">${I.image}From library</button>
+    </div>
+    <input type="file" id="${id}cam" accept="image/*" capture="environment" class="hidden" onchange="${onchange}">
     <input type="file" id="${id}" accept="image/*" class="hidden" onchange="${onchange}">`;
 async function setCoverPhoto(key, file){
   const b = state.books[key];

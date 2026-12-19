@@ -416,4 +416,7 @@ label.mlabel,.mlabel{display:block;font-size:12px;letter-spacing:.02em;color:var
   .chip{min-height:40px}
   .tagchip{min-height:40px}
 }
+/* photo cover: camera and library side by side */
+.photobtns{display:flex;gap:8px}
+.photobtns .abtn{flex:1;justify-content:center}
 /* PAGINIA-EOF */
