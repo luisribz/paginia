@@ -8,7 +8,7 @@
    the browser decodes esc()'s &#39; back to ' before the handler runs. */
 "use strict";
 
-const WHATS_NEW = "Search works again when a book site is slow or busy, and tells you when it can't reach them. Also: a warmer look, a sidebar on wide screens, and importing a backup now asks first and can be undone.";
+const WHATS_NEW = "Search can use your own Google Books key (Settings → Google Books key), so it works even when Open Library is blocked or slow. Also: a warmer look, a sidebar on wide screens, and importing a backup now asks first and can be undone.";
 const LS_KEY = "paginia.v1";
 const SAFETY_KEY = "paginia.v1.safety";
 const GIST_FILE = "paginia-sync.json";
@@ -750,7 +750,8 @@ function searchResultsHtml(){
     h += offlineQ
       ? empty(I.offline, `<b>You're offline.</b> Search needs a connection.${hits.length?"<br>Meanwhile, from your library:":""}`)
       : empty(I.search, `<b>The book sites didn't answer.</b><br>Open Library is sometimes slow or down for a few minutes.<br><span class="smallmeta">${esc(searchErr)}</span>${hits.length?"<br>Meanwhile, from your library:":""}`)
-        + `<button class="abtn block" style="margin:0 0 12px" onclick="doSearch()">Try again</button>`;
+        + `<button class="abtn block" style="margin:0 0 12px" onclick="doSearch()">Try again</button>`
+        + (gbKey() ? "" : `<button class="abtn block primary" style="margin:0 0 12px" onclick="openGbKey()">Add your own Google Books key</button>`);
     h += hits.map(b=>`
       <div class="card" ${pressable(`openBook(${ja(b.key)})`)}>
         ${coverOf(b, "poster xs")}
@@ -789,6 +790,14 @@ async function getJson(url, ms){
    out most days (429). After a 429 we stop asking for a few hours: each try only cost time. */
 let gbOffUntil = 0;
 const GB_PAUSE = 6*3600*1000;
+/* Your own Google Books key (v1.13.0): 1000 searches a day that nobody else uses up.
+   🔴 Why: on the iPhone, Safari stopped the app's requests to Open Library ("Load failed")
+   while Google Books' shared quota was full, so search had no site left.
+   The key lives in its own storage entry, outside the library state, so it never goes into
+   a backup, the cloud gist, the safety copy or a friend's feed. Only this device has it. */
+const GB_KEY_LS = "paginia.gbkey";
+function gbKey(){ try{ return (localStorage.getItem(GB_KEY_LS) || "").trim(); }catch(e){ return ""; } }
+function gbUrl(params){ const k = gbKey(); return "https://www.googleapis.com/books/v1/volumes?"+params+(k ? "&key="+encodeURIComponent(k) : ""); }
 let searchErr = false;                               // why no source answered (and we're online), or false
 /* Plain words for why a site failed, shown small under the error so a phone screenshot says the cause. */
 function whyFailed(e){
@@ -856,7 +865,7 @@ async function olSearch(q){
 async function gbSearch(q){
   if(Date.now() < gbOffUntil) throw new Error("Google Books quota used up");
   let j;
-  try{ j = await getJson("https://www.googleapis.com/books/v1/volumes?maxResults=20&printType=books&q="+encodeURIComponent(q), 8000); }
+  try{ j = await getJson(gbUrl("maxResults=20&printType=books&q="+encodeURIComponent(q)), 8000); }
   catch(e){ if(e.status === 429) gbOffUntil = Date.now() + GB_PAUSE; throw e; }
   return (j.items||[]).map(it=>{
     const v = it.volumeInfo||{};
@@ -1323,6 +1332,7 @@ function openSettings(){
     <button class="mrow" onclick="openFriends()">${I.users}Friends &amp; sharing<span class="md">${(state.friends&&state.friends.length)?plural(state.friends.length,"friend"):((state.feed&&state.feed.on)?"Sharing on":"Off")} ›</span></button>
     <button class="mrow" onclick="matchAllCovers()">${I.image}Improve covers &amp; matches<span class="md">${improvable().length} to check</span></button>
     <button class="mrow" onclick="fetchAllRatings()">${I.star.replace("<svg","<svg class=\"ic\"")}Community ratings<span class="md">${ratable().length} to fetch</span></button>
+    <button class="mrow" onclick="openGbKey()">${I.search}Google Books key<span class="md">${gbKey()?"On · this device":"Off"} ›</span></button>
     <button class="mrow" onclick="exportBackup()">${I.down}Export backup<span class="md">${plural(n,"book")} · ${kb} KB</span></button>
     <button class="mrow" onclick="document.getElementById('imp').click()">${I.up}Import backup or Goodreads CSV<span class="md">.json · .csv</span></button>
     ${safety?`<button class="mrow" onclick="restoreSafety()">${I.restore}Bring back the safety copy<span class="md">${esc(agoStr(safety.ts))} · ${plural(safety.n,"book")}</span></button>`:""}
@@ -1330,6 +1340,43 @@ function openSettings(){
     <div class="note" style="margin-top:14px">${gistOn?"Cloud sync is on: your library saves to your private gist and follows you across devices.":"Your library lives only in this browser, on this device. Set up cloud sync, or export a backup now and then, so you never lose it."} Import takes a Paginia backup (<b>.json</b>) or your <b>Goodreads export</b> (goodreads.com → My Books → Import/Export → Export).
       <div class="sign">Paginia v${APP_VERSION}<br>by ribz with love. And a lot of tokens.</div></div>
     <input type="file" id="imp" accept=".json,.csv,application/json,text/csv" class="hidden" onchange="importFile(this.files[0]);this.value=''">`);
+}
+function openGbKey(){
+  const has = !!gbKey();
+  openModal("Google Books key", `
+    <div class="note">Search uses Open Library and Google Books. Without a key, Google Books shares one daily limit with every other app, and it is often full. Your own key gives you 1000 searches a day. It's free.</div>
+    <ol class="smallmeta" style="padding-left:18px;line-height:1.6">
+      <li>Open <b>console.cloud.google.com</b> and sign in.</li>
+      <li>Make a project, then turn on <b>Books API</b> (APIs &amp; Services → Library).</li>
+      <li>Credentials → Create credentials → <b>API key</b>.</li>
+      <li>Restrict it: Websites → <b>luisribz.github.io/*</b>, and API → Books API.</li>
+      <li>Copy the key and paste it here.</li>
+    </ol>
+    <input id="gbk" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${has?"Key saved. Paste a new one to replace it":"Paste the key here"}" style="width:100%;margin:8px 0">
+    <div id="gbkerr" class="smallmeta" style="min-height:1.2em"></div>
+    <button class="abtn primary block" onclick="saveGbKey()">Save and test</button>
+    ${has?`<button class="abtn block" style="margin-top:8px" onclick="removeGbKey()">Remove the key</button>`:""}
+    <div class="smallmeta" style="margin-top:10px">The key stays on this device only. It is never in a backup, the cloud copy or a friend's feed.</div>`);
+}
+async function saveGbKey(){
+  const el = document.getElementById("gbk"), err = document.getElementById("gbkerr");
+  const k = ((el && el.value) || "").trim();
+  if(!/^[A-Za-z0-9_\-]{20,60}$/.test(k)){ if(err) err.textContent = "That doesn't look like a Google key (they start with AIza…)."; return; }
+  if(err) err.textContent = "Testing…";
+  try{
+    await getJson("https://www.googleapis.com/books/v1/volumes?maxResults=1&q=dune&key="+encodeURIComponent(k), 10000);
+  }catch(e){
+    if(err) err.textContent = "Google didn't accept it: "+whyFailed(e)+". Check the Books API is on and the website restriction is luisribz.github.io/*.";
+    return;
+  }
+  try{ localStorage.setItem(GB_KEY_LS, k); }catch(e){}
+  gbOffUntil = 0;                                    // the shared-quota pause doesn't apply to your own key
+  closeModal(); toast("Key works. Search uses it from now on.");
+  if(lastSearchQ && tab === "search") render();
+}
+function removeGbKey(){
+  try{ localStorage.removeItem(GB_KEY_LS); }catch(e){}
+  closeModal(); toast("Key removed from this device");
 }
 function exportBackup(){
   const blob = new Blob([JSON.stringify({app:"paginia", version:APP_VERSION, exportedAt:new Date().toISOString(), state:withoutToken(state)})], {type:"application/json"});
@@ -1436,13 +1483,13 @@ async function olRating(olk){
 async function gbRating(isbn, title, author){
   try{
     if(isbn){
-      const r = await fetch("https://www.googleapis.com/books/v1/volumes?q=isbn:"+isbn);
+      const r = await fetch(gbUrl("q=isbn:"+isbn));
       const hit = gbPickRating(((await r.json()).items)||[], title);
       if(hit) return hit;
     }
     if(title){
       const q = 'intitle:"'+String(title).split(/[:(]/)[0].trim()+'"'+(author?' inauthor:"'+String(author).split(",")[0].trim()+'"':"");
-      const r = await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=10&printType=books&q="+encodeURIComponent(q));
+      const r = await fetch(gbUrl("maxResults=10&printType=books&q="+encodeURIComponent(q)));
       return gbPickRating(((await r.json()).items)||[], title);
     }
   }catch(e){}
@@ -1516,7 +1563,7 @@ let matchingAll = false;
 async function gbooksCover(isbn){
   if(!isbn) return null;
   try{
-    const r = await fetch("https://www.googleapis.com/books/v1/volumes?q=isbn:"+isbn);
+    const r = await fetch(gbUrl("q=isbn:"+isbn));
     const it = (((await r.json()).items)||[])[0];
     const il = it && it.volumeInfo && it.volumeInfo.imageLinks;
     const tn = il && (il.thumbnail || il.smallThumbnail);
@@ -1528,7 +1575,7 @@ async function gbooksCoverByTitle(title, author){
   if(!title) return null;
   try{
     const q = 'intitle:"'+title.split(/[:(]/)[0].trim()+'"'+(author?' inauthor:"'+String(author).split(",")[0].trim()+'"':"");
-    const r = await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=5&printType=books&q="+encodeURIComponent(q));
+    const r = await fetch(gbUrl("maxResults=5&printType=books&q="+encodeURIComponent(q)));
     const items = ((await r.json()).items)||[];
     const bt = normT(title.split(/[:(]/)[0]);
     for(const it of items){
