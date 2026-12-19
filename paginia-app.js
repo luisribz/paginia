@@ -749,7 +749,7 @@ function searchResultsHtml(){
     const hits = libMatches(offlineQ || lastSearchQ);
     h += offlineQ
       ? empty(I.offline, `<b>You're offline.</b> Search needs a connection.${hits.length?"<br>Meanwhile, from your library:":""}`)
-      : empty(I.search, `<b>The book sites didn't answer.</b><br>Open Library is sometimes slow or down for a few minutes.${hits.length?"<br>Meanwhile, from your library:":""}`)
+      : empty(I.search, `<b>The book sites didn't answer.</b><br>Open Library is sometimes slow or down for a few minutes.<br><span class="smallmeta">${esc(searchErr)}</span>${hits.length?"<br>Meanwhile, from your library:":""}`)
         + `<button class="abtn block" style="margin:0 0 12px" onclick="doSearch()">Try again</button>`;
     h += hits.map(b=>`
       <div class="card" ${pressable(`openBook(${ja(b.key)})`)}>
@@ -789,7 +789,16 @@ async function getJson(url, ms){
    out most days (429). After a 429 we stop asking for a few hours: each try only cost time. */
 let gbOffUntil = 0;
 const GB_PAUSE = 6*3600*1000;
-let searchErr = false;                               // true = no source answered (and we're online)
+let searchErr = false;                               // why no source answered (and we're online), or false
+/* Plain words for why a site failed, shown small under the error so a phone screenshot says the cause. */
+function whyFailed(e){
+  if(!e) return "no answer";
+  if(e.name === "AbortError") return "too slow (timed out)";
+  if(e.status === 429) return "busy, too many requests (429)";
+  if(e.status) return "refused (HTTP "+e.status+")";
+  if(/quota/i.test(e.message||"")) return "paused, daily quota used up";
+  return "couldn't connect ("+String(e.message||e).slice(0,60)+")";
+}
 function paintSearch(live){
   if(live){
     // update only the results list — never re-render the input while the user is typing
@@ -807,10 +816,10 @@ async function doSearch(live){
   if(!live){ searching = true; searchErr = false; render(); }
   // Both sources start together. Open Library comes first in the list (its books carry the key
   // that gives descriptions and matching), so we wait for it; Google Books joins when it lands.
-  let gbR = null, gbDone = false;
-  const gbP = gbSearch(q).then(r => { gbR = r; }, () => {}).then(() => { gbDone = true; });
+  let gbR = null, gbDone = false, gbWhy = "", olWhy = "";
+  const gbP = gbSearch(q).then(r => { gbR = r; }, e => { gbWhy = whyFailed(e); }).then(() => { gbDone = true; });
   let olR = null;
-  try{ olR = await olSearch(q); }catch(e){ olR = null; }
+  try{ olR = await olSearch(q); }catch(e){ olR = null; olWhy = whyFailed(e); }
   if(!mine()) return;
   if(!olR || !olR.length) await gbP;                 // nothing from Open Library: Google Books is all we have
   if(!mine()) return;
@@ -818,7 +827,7 @@ async function doSearch(live){
   if(!olR && !gbR){
     searchResults = [];
     offlineQ = (typeof navigator !== "undefined" && navigator.onLine === false) ? q : null;
-    searchErr = !offlineQ;
+    searchErr = offlineQ ? false : "Open Library: "+(olWhy||"no answer")+" · Google Books: "+(gbWhy||"no answer");
   } else { searchResults = mergeResults(olR||[], gbR||[], q); offlineQ = null; searchErr = false; }
   paintSearch(live);
   if(!gbDone) gbP.then(() => {

@@ -15,10 +15,10 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192-v5.png">
 <!-- The ?v= on every file must match APP_VERSION below: it makes phones fetch the new files
      together with the new page, instead of mixing a new page with an old cached script. -->
-<link rel="stylesheet" href="paginia.css?v=1.12.0">
+<link rel="stylesheet" href="paginia.css?v=1.12.1">
 <script>
 /* Kept here, at the top of the page: the update check reads the FIRST `APP_VERSION = "…"` in index.html. */
-const APP_VERSION = "1.12.0";
+const APP_VERSION = "1.12.1";
 /* Set the theme before the first paint, so a light-theme phone doesn't flash dark. */
 try{ (function(){ var s = JSON.parse(localStorage.getItem("paginia.v1")||"null"), p = (s && s.settings && s.settings.theme) || "system";
   if(p === "system") p = (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
@@ -69,8 +69,8 @@ try{ (function(){ var s = JSON.parse(localStorage.getItem("paginia.v1")||"null")
 <div id="sheet" class="hidden"></div>
 <div id="modal" class="hidden"></div>
 
-<script src="paginia-model.js?v=1.12.0"></script>
-<script src="paginia-app.js?v=1.12.0"></script>
+<script src="paginia-model.js?v=1.12.1"></script>
+<script src="paginia-app.js?v=1.12.1"></script>
 </body>
 </html>
 <!--PAGINIA-EOF-->
