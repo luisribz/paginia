@@ -80,6 +80,12 @@ function toInt(v, min, max){
   return n;
 }
 const httpUrl = u => (typeof u === "string" && /^https?:\/\/\S+$/i.test(u.trim())) ? u.trim() : null;
+/* A cover photo taken on the phone (v1.13.1): a small JPEG kept inside the book as a data link.
+   Only plain base64 images under ~90 KB pass, so nothing odd or huge gets into the library. */
+const PHOTO_MAX = 90000;
+const photoUrl = u => (typeof u === "string" && u.length <= PHOTO_MAX && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/]+=*$/.test(u)) ? u : null;
+const isPhoto = u => !!photoUrl(u);
+const coverUrl = u => httpUrl(u) || photoUrl(u);
 const cleanStr = (s, max) => String(s==null?"":s).slice(0, max||500);
 
 /* ── Text keys ────────────────────────────────────────────────────────────── */
@@ -114,7 +120,7 @@ function normalizeBook(b, key){
   b.title = cleanStr(b.title || "Untitled", 500).trim() || "Untitled";
   b.author = cleanStr(b.author || "", 300).trim();
   b.olKey = (typeof b.olKey === "string" && /^[A-Za-z0-9]+$/.test(b.olKey)) ? b.olKey : null;
-  b.cover = fixIsbnCover(httpUrl(b.cover));
+  b.cover = isPhoto(b.cover) ? b.cover : fixIsbnCover(httpUrl(b.cover));
   b.isbn = b.isbn ? (String(b.isbn).replace(/[^0-9Xx]/g,"") || null) : null;
   b.year = toInt(b.year, -3000, 3000);
   b.pages = toInt(b.pages, 1, 100000);
@@ -453,7 +459,7 @@ function feedItems(books){
   for(const b of books)
     for(const r of (b.reads||[])){
       if(!r.end) continue;
-      items.push({t:b.title, a:b.author||"", d:r.end, r:b.rating||0, c:b.cover||null, k:b.olKey||null});
+      items.push({t:b.title, a:b.author||"", d:r.end, r:b.rating||0, c:httpUrl(b.cover), k:b.olKey||null});   // photos stay private: the feed is a public gist
     }
   items.sort((x,y)=>y.d.localeCompare(x.d));
   return items.slice(0,50);
@@ -474,7 +480,7 @@ function cmtMatch(c, b){ return (c.k && b.olKey) ? c.k === b.olKey : normT(c.t) 
 
 if(typeof module !== "undefined" && module.exports) module.exports = {
   STATUSES, FORMAT_TAGS, SORTS, SIZES, esc, ja, cssUrl, ymd, todayStr, validYmd, toYmd, fmtDate, agoStr,
-  toInt, httpUrl, searchKey, normT, bookMatches, cvId, isbnCover, fixIsbnCover, titleHue,
+  toInt, httpUrl, photoUrl, isPhoto, coverUrl, PHOTO_MAX, searchKey, normT, bookMatches, cvId, isbnCover, fixIsbnCover, titleHue,
   normalizeBook, normalizeState, parseBackup, withoutToken, bookCount,
   parseCSV, isGoodreadsCSV, grDate, grBook, importGoodreadsInto,
   pct, logProgress, readError, sortReads, readYears, readInYear, lastRead, applyFilters, activeFilterCount,

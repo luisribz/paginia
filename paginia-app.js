@@ -865,7 +865,7 @@ async function olSearch(q){
 async function gbSearch(q){
   if(Date.now() < gbOffUntil) throw new Error("Google Books quota used up");
   let j;
-  try{ j = await getJson(gbUrl("maxResults=20&printType=books&q="+encodeURIComponent(q)), 8000); }
+  try{ j = await getJson(gbUrl("maxResults=40&printType=books&q="+encodeURIComponent(q)), 8000); }
   catch(e){ if(e.status === 429) gbOffUntil = Date.now() + GB_PAUSE; throw e; }
   return (j.items||[]).map(it=>{
     const v = it.volumeInfo||{};
@@ -880,7 +880,10 @@ async function gbSearch(q){
       year: v.publishedDate ? toInt(String(v.publishedDate).slice(0,4)) : null,
       pages: toInt(v.pageCount, 1),
       isbn,
-      cover: tn ? httpUrl(tn.replace(/^http:/,"https:").replace("&edge=curl","")) : null,
+      // No Google cover? Try Open Library's by ISBN. "?default=false" makes a missing one fail
+      // instead of a blank image, so the app's own placeholder shows.
+      cover: tn ? httpUrl(tn.replace(/^http:/,"https:").replace("&edge=curl",""))
+                : (/^\d{10}(\d{3})?$/.test(isbn||"") ? `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false` : null),
     };
   });
 }
@@ -911,7 +914,14 @@ function addDoc(d, st, open){
   else if(st==="read"){ openBook(key); openFinish(key); }
   else toast(`“${b.title}” added`, 4000, {label:"Open", fn:()=>openBook(key)});
 }
+let manualPhoto = null;
+async function setManualPhoto(file){
+  const ok = document.getElementById("mphotook");
+  try{ manualPhoto = await photoToCover(file); if(ok) ok.textContent = "Photo ready. It will be the cover."; }
+  catch(e){ manualPhoto = null; showErr("merr", "That photo couldn't be read. Try another one."); }
+}
 function openManualAdd(){
+  manualPhoto = null;
   openModal("Add a book by hand", `
     <label class="mlabel" for="mtitle">Title</label>
     <input id="mtitle" class="minput" placeholder="Book title" autofocus>
@@ -923,6 +933,8 @@ function openManualAdd(){
     <input id="misbn" class="minput" inputmode="numeric" placeholder="e.g. 9789897400520">
     <label class="mlabel" for="mcover">Cover image link <span class="opt">· optional, e.g. from Wook or Goodreads</span></label>
     <input id="mcover" class="minput" type="url" inputmode="url" placeholder="https://…/cover.jpg" autocapitalize="none">
+    <div style="margin-top:8px">${photoBtn("mphoto", "setManualPhoto(this.files[0]);this.value=''")}</div>
+    <div class="smallmeta" id="mphotook" style="margin:6px 2px 0"></div>
     <div class="merr" id="merr" hidden></div>
     <button class="abtn primary block" onclick="addManual()">Add to library</button>`);
 }
@@ -934,7 +946,7 @@ function addManual(){
   if(coverUrl && !httpUrl(coverUrl)){ showErr("merr", "The cover link must start with http:// or https://."); return; }
   const key = "m"+Date.now();
   state.books[key] = normalizeBook({
-    key, olKey:null, title, author:$("#mauthor").value.trim(), cover:httpUrl(coverUrl), isbn,
+    key, olKey:null, title, author:$("#mauthor").value.trim(), cover:httpUrl(coverUrl) || manualPhoto, isbn,
     year:null, pages:parseInt($("#mpages").value,10)||null, status:"to_read",
     rating:0, tags:[], dateAdded:todayStr(), reads:[], cur:null, log:[],
   }, key);
@@ -954,12 +966,52 @@ function olAssist(key){
   toast("Title, author and ISBN copied. Paste them into the form (needs a free Open Library account), then use “Match on Open Library” here.", 7000);
   window.open("https://openlibrary.org/books/add", "_blank", "noopener");
 }
+/* Turn a photo from the phone into a small cover (v1.13.1): at most 300×400 px, JPEG,
+   squeezed until it fits PHOTO_MAX. Why: Portuguese books are often in no catalogue, or come
+   without a cover. A photo of the book on the shelf is the one cover that always exists. */
+function photoToCover(file){
+  return new Promise((res, rej) => {
+    if(!file) return rej(new Error("no file"));
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try{
+        const W = img.naturalWidth, H = img.naturalHeight;
+        const k = Math.min(1, 300 / W, 400 / H);
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        let q = 0.78, out = c.toDataURL("image/jpeg", q);
+        while(out.length > PHOTO_MAX && q > 0.3){ q -= 0.1; out = c.toDataURL("image/jpeg", q); }
+        URL.revokeObjectURL(url);
+        photoUrl(out) ? res(out) : rej(new Error("photo too big"));
+      }catch(e){ URL.revokeObjectURL(url); rej(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("not an image")); };
+    img.src = url;
+  });
+}
+const photoBtn = (id, onchange) => `<button type="button" class="abtn block" onclick="document.getElementById('${id}').click()">${I.image}Take or choose a photo</button>
+    <input type="file" id="${id}" accept="image/*" class="hidden" onchange="${onchange}">`;
+async function setCoverPhoto(key, file){
+  const b = state.books[key];
+  if(!b || !file) return;
+  let pic;
+  try{ pic = await photoToCover(file); }
+  catch(e){ showErr("cerr", "That photo couldn't be read. Try another one."); return; }
+  const prev = b.cover;
+  b.cover = pic;
+  save(); closeModal(); afterEdit(key);
+  toast("Cover set from your photo", 5000, {label:"Undo", fn:()=>{ b.cover = prev; save(); afterEdit(key); }});
+}
 function setCoverUrl(key){
   const b = state.books[key];
   if(!b) return;
   openModal("Cover image", `
-    <label class="mlabel" for="curl">Image link <span class="opt">· e.g. copy the image address from Wook or Goodreads</span></label>
-    <input id="curl" class="minput" type="url" inputmode="url" autocapitalize="none" value="${esc(b.cover||"")}" placeholder="https://…/cover.jpg" autofocus onkeydown="if(event.key==='Enter')saveCoverUrl(${ja(key)})">
+    ${photoBtn("cphoto", `setCoverPhoto(${ja(key)}, this.files[0]);this.value=''`)}
+    ${isPhoto(b.cover)?`<div class="smallmeta" style="margin:6px 2px 0">This book's cover is your photo.</div>`:""}
+    <label class="mlabel" for="curl">Or an image link <span class="opt">· e.g. copy the image address from Wook or Goodreads</span></label>
+    <input id="curl" class="minput" type="url" inputmode="url" autocapitalize="none" value="${esc(httpUrl(b.cover)||"")}" placeholder="https://…/cover.jpg" autofocus onkeydown="if(event.key==='Enter')saveCoverUrl(${ja(key)})">
     <div class="merr" id="cerr" hidden></div>
     <div class="actions" style="margin-bottom:0">
       ${b.cover?`<button class="abtn danger" onclick="saveCoverUrl(${ja(key)},true)">Remove cover</button>`:""}
@@ -1182,7 +1234,7 @@ function renderSheet(key){
     ${bookCommentsHtml(b)}
     <h2 class="sec">More</h2>
     <button class="abtn block" onclick="openMatch(${ja(key)})">${I.search}${b.olKey?"Re-match":"Match"} on Open Library</button>
-    <button class="abtn block" onclick="setCoverUrl(${ja(key)})">${I.image}Set cover by link</button>
+    <button class="abtn block" onclick="setCoverUrl(${ja(key)})">${I.image}Change cover (photo or link)</button>
     ${b.olKey?"":`<button class="abtn block" onclick="olAssist(${ja(key)})">Add it to Open Library ${I.link}</button>`}
     ${b.olKey?`<a class="abtn block link" href="${OL}/works/${esc(b.olKey)}" target="_blank" rel="noopener">Open Library page ${I.link}</a>`:""}
     <button class="abtn block danger" onclick="removeBook(${ja(key)})">${I.trash}Remove from library</button>
